@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design System Component Library — sample project</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#f6f4ef;color:#16130e}
+  header{background:#16130e;color:#fff;padding:24px} header h1{margin:0;font-size:28px}
+  header p{margin:6px 0 0;color:#e8e2d4} main{max-width:1020px;margin:0 auto;padding:20px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+  .card{background:#fff;border:1px solid #16130e;border-radius:10px;padding:14px}
+  .card b{font-size:24px;display:block}
+  .filters{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;align-items:end}
+  label{font-weight:600;display:flex;flex-direction:column;gap:4px}
+  select,input{padding:8px;border:1px solid #16130e;border-radius:6px;background:#fff;font:inherit}
+  button{padding:8px 14px;border:2px solid #16130e;border-radius:6px;background:#c8102e;color:#fff;font-weight:700;cursor:pointer}
+  button.secondary{background:#fff;color:#16130e}
+  :focus-visible{outline:3px solid #c8102e;outline-offset:2px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+  .comp{background:#fff;border:1px solid #16130e;border-radius:10px;padding:14px}
+  .comp h3{margin:0 0 6px} .tag{display:inline-block;border:1px solid #16130e;border-radius:999px;padding:1px 9px;margin:0 6px 6px 0;font-size:13px;font-weight:700}
+  .Stable{background:#dcefe2}.Beta{background:#f2b705}.Deprecated{background:#c8102e;color:#fff}
+  section.panel{background:#fff;border:2px solid #16130e;border-radius:12px;padding:18px;margin:18px 0}
+  table{border-collapse:collapse;width:100%;margin:10px 0} th,td{border:1px solid #16130e;padding:6px 9px;text-align:left;vertical-align:top}
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+  .swatch{border:1px solid #16130e;border-radius:8px;padding:10px;background:#fff}
+  .swatch i{display:block;height:36px;border:1px solid #16130e;border-radius:6px;margin-bottom:6px}
+  pre{background:#16130e;color:#f6f4ef;padding:14px;border-radius:8px;overflow-x:auto}
+  .error{color:#b3261e;font-weight:700}.warn{color:#8a5a00;font-weight:700}
+</style>
+</head>
+<body>
+<header><h1>Design System Component Library</h1>
+<p>Reusable, accessible components and design tokens for insurance and finance portals — fictional sample data only, by Venkata Lakshmi Kothapalli, Full Stack Developer.</p></header>
+<main>
+  <section aria-label="Library summary"><div class="cards" id="cards"></div>
+  <p id="summary" aria-live="polite"></p></section>
+
+  <form class="filters" id="filters" aria-label="Filter components">
+    <label>Category <select name="category"><option value="">All</option></select></label>
+    <label>Status <select name="status"><option value="">All</option></select></label>
+    <label>Sort <select name="sort"><option value="name">Name</option><option value="usage">Most used</option><option value="updated">Recently updated</option></select></label>
+    <label>Search <input name="q" type="search" placeholder="claim, form, dialog…"></label>
+    <button type="submit">Apply filters</button>
+  </form>
+
+  <section aria-label="Component catalog"><div class="grid" id="catalog"></div></section>
+
+  <section class="panel" id="detail" aria-labelledby="detail-title" hidden></section>
+
+  <section class="panel" aria-labelledby="playground-title">
+    <h2 id="playground-title">Prop playground</h2>
+    <p>Pick a component, set its props, and generate a validated JSX snippet. Defaults are omitted; invalid props return per-field errors instead of broken code.</p>
+    <form class="filters" id="playground">
+      <label>Component <select name="componentId" id="pg-component"></select></label>
+      <span id="pg-fields" style="display:contents"></span>
+      <button type="submit">Generate snippet</button>
+    </form>
+    <div id="pg-result" aria-live="polite"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="tokens-title">
+    <h2 id="tokens-title">Design tokens &amp; contrast</h2>
+    <div class="swatches" id="swatches"></div>
+    <div id="contrast"></div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>\"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let components = [];
+
+async function loadMeta() {
+  const m = await (await fetch("/api/meta")).json();
+  for (const v of m.categories) document.querySelector("select[name=category]").insertAdjacentHTML("beforeend", `<option>${v}</option>`);
+  for (const v of m.statuses) document.querySelector("select[name=status]").insertAdjacentHTML("beforeend", `<option>${v}</option>`);
+  const a = m.audit;
+  $("#cards").innerHTML = [
+    ["Components", a.totalComponents], ["Stable", a.byStatus.Stable + " (" + a.stablePercent + "%)"],
+    ["Beta / Deprecated", a.byStatus.Beta + " / " + a.byStatus.Deprecated],
+    ["Storybook-style stories", a.totalStories],
+    ["Contrast pairs passing AA", a.contrastPairsPassingAA + " / " + a.contrastPairs],
+  ].map(([k, v]) => `<div class="card">${k}<b>${v}</b></div>`).join("");
+  $("#summary").textContent = `Most used: ${a.mostUsed}. Deprecated but still used: ${a.deprecatedStillUsed.map(d => d.name + " (" + d.usageCount + " screens)").join(", ")}.`;
+}
+
+async function loadCatalog() {
+  const p = new URLSearchParams();
+  for (const [k, v] of new FormData($("#filters"))) if (v) p.set(k, v);
+  const data = await (await fetch("/api/components?" + p)).json();
+  components = data.results || [];
+  $("#catalog").innerHTML = components.map((c) => `
+    <article class="comp">
+      <h3>${esc(c.name)}</h3>
+      <span class="tag ${c.status}">${c.status}</span><span class="tag">${esc(c.category)}</span><span class="tag">v${c.version}</span>
+      <p>${esc(c.description)}</p>
+      <p>Used on ${c.usageCount} sample screens · ${c.stories.length} stories</p>
+      <button class="secondary" type="button" data-detail="${c.id}">View ${esc(c.name)} details</button>
+    </article>`).join("") || "<p>No components match those filters.</p>";
+  const select = $("#pg-component");
+  const current = select.value;
+  const all = await (await fetch("/api/components")).json();
+  select.innerHTML = all.results.map((c) => `<option value="${c.id}">${esc(c.name)} (${c.status})</option>`).join("");
+  select.value = current && all.results.some((c) => c.id === current) ? current : "button";
+  renderPlaygroundFields(all.results.find((c) => c.id === select.value));
+}
+
+async function showDetail(id) {
+  const c = await (await fetch("/api/components/" + id)).json();
+  const rows = c.props.map((p) => `<tr><td><code>${p.name}</code></td><td>${p.type}${p.options ? ": " + p.options.join(" | ") : ""}</td><td>${p.required ? "Required" : "Optional"}${p.default !== undefined ? ", default " + p.default : ""}</td><td>${esc(p.description || "")}</td></tr>`).join("");
+  $("#detail").hidden = false;
+  $("#detail").innerHTML = `
+    <h2 id="detail-title" tabindex="-1">${esc(c.name)} <span class="tag ${c.status}">${c.status}</span></h2>
+    <p>${esc(c.description)}</p>
+    ${c.replacedByName ? `<p class="error">Deprecated — use ${esc(c.replacedByName)} instead.</p>` : ""}
+    <p><strong>Variants:</strong> ${c.variants.join(", ")} · <strong>States:</strong> ${c.states.join(", ")}</p>
+    <p><strong>Stories:</strong> ${c.stories.join(", ")}</p>
+    <table><caption>${esc(c.name)} props</caption><thead><tr><th>Prop</th><th>Type</th><th>Requirement</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>
+    <h3>Accessibility</h3><ul>${c.accessibility.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <h3>Do / Don't</h3><ul>${c.do.map((x) => `<li>Do: ${esc(x)}</li>`).join("")}${c.dont.map((x) => `<li>Don't: ${esc(x)}</li>`).join("")}</ul>
+    <p><strong>Related:</strong> ${c.related.map((r) => esc(r.name)).join(", ") || "—"} · <strong>Depends on:</strong> ${c.dependencyDetails.map((d) => esc(d.name)).join(", ") || "nothing"}</p>`;
+  $("#detail-title").focus();
+}
+
+function renderPlaygroundFields(component) {
+  if (!component) return;
+  $("#pg-fields").innerHTML = component.props.map((p) => {
+    if (p.type === "boolean") return `<label><span><input type="checkbox" name="prop:${p.name}"> ${p.name}</span></label>`;
+    if (p.type === "enum") return `<label>${p.name}${p.required ? " *" : ""} <select name="prop:${p.name}">${p.options.map((o) => `<option ${o === p.default ? "selected" : ""}>${o}</option>`).join("")}</select></label>`;
+    if (p.type === "number") return `<label>${p.name}${p.required ? " *" : ""} <input type="number" name="prop:${p.name}" value="${p.default ?? ""}"></label>`;
+    if (p.type === "array") return `<label>${p.name}${p.required ? " *" : ""} (comma separated) <input name="prop:${p.name}" placeholder="Overview, Payments"></label>`;
+    return `<label>${p.name}${p.required ? " *" : ""} <input name="prop:${p.name}"></label>`;
+  }).join("");
+}
+
+async function loadTokens() {
+  const data = await (await fetch("/api/tokens")).json();
+  $("#swatches").innerHTML = data.tokens.colors.map((t) =>
+    `<div class="swatch"><i style="background:${t.value}"></i><strong>${t.name}</strong><br>${t.value}<br>${esc(t.role)}</div>`).join("");
+  $("#contrast").innerHTML = `<table><caption>Promised text/background token pairs (WCAG AA needs 4.5:1 for normal text)</caption>
+    <thead><tr><th>Usage</th><th>Foreground</th><th>Background</th><th>Ratio</th><th>AA normal</th></tr></thead>
+    <tbody>${data.contrastPairs.map((p) => `<tr><td>${esc(p.usage)}</td><td>${p.foreground}</td><td>${p.background}</td><td>${p.ratio}:1</td><td>${p.aaNormal ? "Pass" : "Fail"}</td></tr>`).join("")}</tbody></table>`;
+}
+
+$("#filters").addEventListener("submit", (e) => { e.preventDefault(); loadCatalog(); });
+$("#catalog").addEventListener("click", (e) => {
+  const id = e.target.dataset && e.target.dataset.detail;
+  if (id) showDetail(id);
+});
+$("#pg-component").addEventListener("change", async (e) => {
+  const c = await (await fetch("/api/components/" + e.target.value)).json();
+  renderPlaygroundFields(c);
+});
+$("#playground").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const componentId = $("#pg-component").value;
+  const component = await (await fetch("/api/components/" + componentId)).json();
+  const props = {};
+  for (const p of component.props) {
+    const field = document.querySelector(`[name="prop:${p.name}"]`);
+    if (!field) continue;
+    if (p.type === "boolean") { if (field.checked) props[p.name] = true; }
+    else if (p.type === "number") { if (field.value !== "") props[p.name] = Number(field.value); }
+    else if (p.type === "array") { if (field.value.trim()) props[p.name] = field.value.split(",").map((s) => s.trim()).filter(Boolean); }
+    else if (field.value !== "") props[p.name] = field.value;
+  }
+  const res = await fetch("/api/playground/snippet", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ componentId, props }),
+  });
+  const data = await res.json();
+  $("#pg-result").innerHTML = data.ok
+    ? `<pre>${esc(data.snippet)}</pre>` + data.warnings.map((w) => `<p class="warn">Warning: ${esc(w)}</p>`).join("")
+    : Object.entries(data.errors).map(([k, v]) => `<p class="error">${esc(k)}: ${esc(v)}</p>`).join("");
+});
+
+loadMeta(); loadCatalog(); loadTokens();
+</script>
+</body>
+</html>
